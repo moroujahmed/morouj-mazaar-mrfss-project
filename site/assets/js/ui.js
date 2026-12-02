@@ -82,7 +82,17 @@
     map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15M15 6v15"/>',
     printer: '<path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/>',
     wallet: '<path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M16 12h2"/>',
-    route: '<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18H14a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7"/>'
+    route: '<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7.5 18H14a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7"/>',
+    facebook:
+      '<path fill="currentColor" stroke="none" d="M13.4 21v-7.1h2.4l.4-2.8h-2.8V9.3c0-.8.2-1.4 1.4-1.4h1.5V5.4c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.4-3.7 3.9v2h-2.4v2.8h2.4V21h3Z"/>',
+    instagram:
+      '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.7"/><circle cx="17.1" cy="6.9" r="1.1" fill="currentColor" stroke="none"/>',
+    "x-social": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    youtube:
+      '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path fill="currentColor" stroke="none" d="m10.2 9.4 4.8 2.6-4.8 2.6V9.4Z"/>',
+    apple:
+      '<path fill="currentColor" stroke="none" d="M16.4 12.7c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.6-1.3-.1-2.5.7-3.2.7-.7 0-1.7-.7-2.8-.7-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7s1.6.7 2.8.7c1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.3 1.2-2.4-.1 0-2.5-1-2.5-3.5Z"/><path fill="currentColor" stroke="none" d="M14.5 6.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.6.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2Z"/>',
+    play: '<path fill="currentColor" stroke="none" d="M4.6 3.2 15 12 4.6 20.8c-.3-.2-.6-.7-.6-1.2V4.4c0-.5.3-1 .6-1.2Z"/>'
   };
 
   const sprite = document.createElement("div");
@@ -182,6 +192,11 @@
       event.preventDefault();
       const dialog = closer.closest("dialog, .sheet");
       if (dialog) closeSheet(dialog);
+    }
+    const demoNote = event.target.closest("[data-demo-note]");
+    if (demoNote) {
+      event.preventDefault();
+      toast(demoNote.getAttribute("data-demo-note"));
     }
   });
 

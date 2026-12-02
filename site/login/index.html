@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Staff sign in | Morouj Mazaar — Bazaar Flame &amp; Grill</title>
+  <meta name="description" content="Manager, kitchen and rider sign-in for Morouj Mazaar. Customers can order directly from the storefront without an account.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#173F35">
+  <link rel="icon" href="../assets/images/placeholder-dish.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/tokens.css">
+  <link rel="stylesheet" href="../assets/css/base.css">
+  <link rel="stylesheet" href="../assets/css/components.css">
+  <link rel="stylesheet" href="../assets/css/auth.css">
+  <script src="../assets/js/auth.js"></script>
+</head>
+<body class="auth-body">
+  <script src="../assets/js/ui.js"></script>
+  <a class="skip-link" href="#loginTitle">Skip to sign in</a>
+
+  <main class="auth-shell">
+    <!-- Brand / food half ------------------------------------------------ -->
+    <section class="auth-visual on-dark" aria-labelledby="authVisualTitle">
+      <img class="auth-visual-img" src="../assets/images/grilled_tilapia.jpg" alt="" width="800" height="860" fetchpriority="high">
+      <div class="auth-visual-shade" aria-hidden="true"></div>
+
+      <div class="auth-visual-inner">
+        <a class="brand auth-brand" href="../login/" aria-label="Morouj Mazaar staff sign in">
+          <span class="brand-mark" aria-hidden="true"><svg class="icon"><use href="#i-flame"></use></svg></span>
+          <span class="brand-text">
+            <strong>Morouj Mazaar</strong>
+            <span>Bazaar Flame &amp; Grill</span>
+          </span>
+        </a>
+
+        <div class="auth-copy">
+          <span class="eyebrow"><svg class="icon" aria-hidden="true"><use href="#i-flame"></use></svg>Kampala · staff workspaces</span>
+          <h1 id="authVisualTitle">One kitchen.<br><em>Every workspace.</em></h1>
+          <p>
+            Managers, kitchen staff and riders sign in here. The customer storefront is public —
+            no account is needed to browse the menu or place an order.
+          </p>
+          <ul class="auth-points">
+            <li><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>Manager reporting &amp; dispatch</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-receipt"></use></svg>Kitchen ticket board</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-bike"></use></svg>Rider handover &amp; tracking</li>
+          </ul>
+        </div>
+
+        <div class="auth-visual-foot">
+          <span class="connection-dot" aria-hidden="true"></span>
+          Demo prototype · no live services
+        </div>
+      </div>
+    </section>
+
+    <!-- Sign-in half ----------------------------------------------------- -->
+    <section class="auth-panel" aria-labelledby="loginTitle">
+      <div class="auth-card">
+        <header class="auth-card-head">
+          <span class="eyebrow"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>Staff sign in</span>
+          <h2 id="loginTitle">Welcome back</h2>
+          <p>Enter your work email address and password to open the manager, kitchen or rider workspace.</p>
+        </header>
+
+        <div class="alert alert-info" id="authNotice" role="status" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <div><strong id="authNoticeTitle">Sign-in required</strong><span id="authNoticeText">Please sign in to continue.</span></div>
+        </div>
+
+        <!-- Shown only when a session already exists -->
+        <div class="auth-session" id="authSession" hidden>
+          <div class="auth-session-user">
+            <span class="auth-session-avatar" id="sessionInitials" aria-hidden="true">AN</span>
+            <div>
+              <strong id="sessionName">Amina Nakato</strong>
+              <span id="sessionRole">Manager</span>
+              <span class="auth-session-email" id="sessionEmail">manager@moroujmazaar.com</span>
+            </div>
+          </div>
+          <div class="auth-session-actions">
+            <a class="btn btn-primary btn-lg btn-block" id="sessionContinue" href="../manager/">
+              Continue
+              <svg class="icon icon-sm" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+            <button class="btn btn-secondary btn-block" type="button" id="sessionSwitch">
+              <svg class="icon icon-sm" aria-hidden="true"><use href="#i-logout"></use></svg>
+              Use a different account
+            </button>
+          </div>
+        </div>
+
+        <div id="authFormWrap">
+          <form class="auth-form" id="loginForm" novalidate>
+            <div class="field">
+              <label class="field-label" for="email">Email address</label>
+              <div class="auth-input-wrap">
+                <svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg>
+                <input class="input" id="email" name="email" type="email" inputmode="email" autocomplete="username"
+                  placeholder="name@example.com" spellcheck="false" autocapitalize="none" aria-describedby="emailError">
+              </div>
+              <p class="field-error" id="emailError" role="alert" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                <span></span>
+              </p>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="password">Password</label>
+              <div class="auth-input-wrap has-action">
+                <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
+                <input class="input" id="password" name="password" type="password" autocomplete="current-password"
+                  placeholder="Enter your password" aria-describedby="passwordError">
+                <button class="auth-reveal" type="button" id="revealPassword" aria-label="Show password" aria-pressed="false">
+                  <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
+                </button>
+              </div>
+              <p class="field-error" id="passwordError" role="alert" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                <span></span>
+              </p>
+            </div>
+
+            <p class="field-error" id="loginError" role="alert" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+              <span></span>
+            </p>
+
+            <button class="btn btn-primary btn-lg btn-block" id="loginButton" type="submit">
+              <span>Sign in</span>
+              <svg class="icon icon-sm" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </button>
+
+            <p class="auth-form-note">
+              <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+              <span>Your account decides where you land: manager console, staff kitchen board or rider app.</span>
+            </p>
+          </form>
+
+          <div class="auth-divider"><span>Demo accounts</span></div>
+          <div class="auth-demos" id="demoAccounts" aria-label="Demo accounts"></div>
+          <p class="auth-fineprint">
+            <strong>Prototype only.</strong> Pick a demo account to fill the form. Accounts and sessions are stored in
+            this browser only; no password is sent anywhere.
+          </p>
+          <p class="auth-fineprint auth-store-link">
+            <a href="../">← Back to the customer storefront</a>
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="../assets/js/login.js"></script>
+</body>
+</html>

@@ -8,7 +8,7 @@ Direct-to-consumer ordering, kitchen display, rider dispatch, and cash reconcili
 | **Stack** | Next.js 15 App Router, React 19, TypeScript, Tailwind CSS 3.4, Supabase (Postgres + Auth + Storage), Flutterwave, Africa's Talking, MapTiler, self-hosted OSRM |
 | **Currency** | UGX, whole integers |
 | **Timezone** | `Africa/Kampala` (EAT, UTC+3) |
-| **Prototype** | [`site/index.html`](site/index.html) — customer, kitchen, admin and rider interfaces |
+| **Prototype** | [`site/index.html`](site/index.html) — public customer storefront, with sign-in-gated `/manager`, `/staff` and `/rider` workspaces |
 | **Audit** | [`docs/AUDIT_REPORT.md`](docs/AUDIT_REPORT.md) |
 | **Decisions** | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | **Canonical numbers** | [`docs/CANONICAL_EXAMPLES.md`](docs/CANONICAL_EXAMPLES.md) |
@@ -61,21 +61,33 @@ The repository currently contains the **specification, database baseline, seed d
 
 ## Interface prototype
 
-The [`site/`](site/) folder contains a dependency-free, multi-page prototype of the customer, kitchen, admin and rider experiences. Open [`site/index.html`](site/index.html) directly, or serve it locally:
+The [`site/`](site/) folder contains a dependency-free, multi-page prototype. The customer storefront is public at the site root — no account is needed to browse the menu or place an order. Manager, kitchen and rider workspaces live at separate suffixes and require email/password sign-in. Open [`site/index.html`](site/index.html) directly, or serve it locally:
 
 ```bash
 cd site
 python -m http.server 8000
 ```
 
-| Page | Purpose |
-| :--- | :--- |
-| [`site/index.html`](site/index.html) | Portal launcher and palette overview |
-| [`site/customer.html`](site/customer.html) | Menu, basket, checkout, payment and tracking |
-| [`site/kitchen.html`](site/kitchen.html) | Oldest-first tickets, COD accept, bump, 86 toggles and print |
-| [`site/admin.html`](site/admin.html) | Analytics, orders, inventory, menu, delivery and reports |
-| [`site/rider.html`](site/rider.html) | Active delivery, PIN handover and offline-safe sync |
-| [`site/design-system.html`](site/design-system.html) | Tokens, components, status language and contrast rules |
+| URL | Page | Access |
+| :--- | :--- | :--- |
+| `/` | Customer storefront — menu, basket, checkout, payment and tracking | Public |
+| `/manager/` | Analytics, orders, inventory, menu, delivery and reports | Manager sign-in |
+| `/staff/` | Oldest-first tickets, COD accept, bump, 86 toggles and print | Kitchen sign-in |
+| `/rider/` | Active delivery, PIN handover and offline-safe sync | Rider sign-in |
+| `/design-system/` | Tokens, components, status language and contrast rules | Manager sign-in |
+| `/login/` | Staff email/password sign-in and role-aware routing | Public |
+
+The storefront has no links to staff pages. Staff URLs are separate, and the page guard redirects anyone without a matching session to `/login/`. A manager may also open `/staff/`, `/rider/` and `/design-system/`. Sign in with one of the demo accounts:
+
+| Workspace | Email | Password |
+| :--- | :--- | :--- |
+| Manager | `manager@moroujmazaar.com` | `Manager2026!` |
+| Kitchen | `brian@moroujmazaar.com` | `Kitchen2026!` |
+| Rider | `juma@moroujmazaar.com` | `Rider2026!` |
+
+> **Prototype authentication only.** Accounts and sessions live in `localStorage`, so anyone can edit them. This demonstrates the intended flow and role separation; the production app must use Supabase Auth and enforce roles on the server.
+
+The legacy root files `customer.html`, `admin.html`, `kitchen.html`, `rider.html`, `login.html` and `design-system.html` redirect to their new folder URLs.
 
 The prototype reuses the canonical totals, distances and ledger from [`docs/CANONICAL_EXAMPLES.md`](docs/CANONICAL_EXAMPLES.md), including Juma's **USh 65,500** settlement (`#1043` 38,000 + `#1047` 27,500). It is a design reference, not the production app; see [`docs/DESIGN_SYSTEM_V2.md`](docs/DESIGN_SYSTEM_V2.md) for scope and limitations. The older [`site/ui-kit.html`](site/ui-kit.html) and [`docs/stitch-design/`](docs/stitch-design/) are archived, non-normative explorations.
 

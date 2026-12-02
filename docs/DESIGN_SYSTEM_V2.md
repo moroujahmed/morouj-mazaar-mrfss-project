@@ -24,14 +24,26 @@ Then open <http://localhost:8000>.
 
 There is no build step and no package installation. The only external request is Google Fonts. All data, payments and sync states are local demo behaviour.
 
-| Page | Purpose |
-| :--- | :--- |
-| [`site/index.html`](../site/index.html) | Portal launcher and palette overview |
-| [`site/customer.html`](../site/customer.html) | Customer ordering and tracking |
-| [`site/kitchen.html`](../site/kitchen.html) | Kitchen ticket queue and bump screen |
-| [`site/admin.html`](../site/admin.html) | Operations dashboard |
-| [`site/rider.html`](../site/rider.html) | Rider delivery app |
-| [`site/design-system.html`](../site/design-system.html) | Token and component reference |
+The customer storefront is public at the site root. Manager, kitchen and rider workspaces live at separate URL suffixes and require email/password sign-in through `site/login/`.
+
+| URL | Page | Access |
+| :--- | :--- | :--- |
+| `/` | Customer storefront — menu, basket, checkout, payment and tracking | Public |
+| `/manager/` | Operations dashboard | Manager sign-in |
+| `/staff/` | Kitchen ticket queue and bump screen | Kitchen sign-in |
+| `/rider/` | Rider delivery app | Rider sign-in |
+| `/design-system/` | Token and component reference | Manager sign-in |
+| `/login/` | Staff email/password sign-in and role routing | Public |
+
+Demo accounts:
+
+| Workspace | Email | Password |
+| :--- | :--- | :--- |
+| Manager | `manager@moroujmazaar.com` | `Manager2026!` |
+| Kitchen | `brian@moroujmazaar.com` | `Kitchen2026!` |
+| Rider | `juma@moroujmazaar.com` | `Rider2026!` |
+
+> Authentication is a prototype: accounts and sessions live in `localStorage` and are not secure. Production must use Supabase Auth with server-enforced roles.
 
 ---
 

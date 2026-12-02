@@ -309,14 +309,16 @@ Admin and kitchen may append an operator reference (order number, correlation ID
 
 The dependency-free prototype in `site/` is a design reference, not the production app. It must cover the four portals and the states above. Its fixtures are governed by `CANONICAL_EXAMPLES.md`.
 
-| Page | Purpose |
-| :--- | :--- |
-| `site/index.html` | Portal launcher and design-system overview |
-| `site/customer.html` | Storefront, checkout, payment, tracker |
-| `site/kitchen.html` | KDS, 86, busy mode, audio state |
-| `site/rider.html` | Pool, active delivery, PIN, offline queue |
-| `site/admin.html` | Orders, menu, settings, ledger, analytics, audit |
-| `site/design-system.html` | Tokens and components |
+| URL | Purpose | Access |
+| :--- | :--- | :--- |
+| `/` | Customer storefront — menu, checkout, payment, tracker | Public |
+| `/manager/` | Orders, menu, settings, ledger, analytics, audit | Manager sign-in |
+| `/staff/` | KDS, 86, busy mode, audio state | Kitchen sign-in |
+| `/rider/` | Pool, active delivery, PIN, offline queue | Rider sign-in |
+| `/design-system/` | Tokens and components | Manager sign-in |
+| `/login/` | Staff email/password sign-in | Public |
+
+Customers do not sign in. Staff workspaces are separate URL suffixes; each one redirects to `/login/` without a matching session. The prototype session is local demo behaviour; production roles are enforced by Supabase Auth and RLS.
 
 Legacy mockups under `docs/stitch-design/` and `site/ui-kit.html` are non-normative and archived.
 
