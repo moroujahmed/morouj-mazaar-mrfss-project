@@ -1,11 +1,18 @@
 # Morouj Mazaar design system v2
 
+| Field | Value |
+| :--- | :--- |
+| **Status** | Normative design reference |
+| **Version** | 1.5.0 |
+| **Date** | 2026-11-13 |
+| **Brand hierarchy** | Morouj Mazaar (umbrella) → Bazaar Flame & Grill (restaurant) → MRFSS (system) |
+
 A static, dependency-free interface prototype for the four Morouj Mazaar portals:
 
 - **Customer** — browse, customise, checkout, pay, track and give feedback; dine-in is a customer mode.
-- **Kitchen** — live ticket queue, age/SLA, modifiers, 86 toggles, busy mode and bump.
+- **Kitchen** - live ticket queue, age/SLA, modifiers, 86 toggles, busy mode, intake pause and bump.
 - **Admin** — overview, orders, inventory, menu, delivery dispatch and reports.
-- **Rider** — active delivery, cash handling, PIN handover and offline-safe completion.
+- **Rider** — active delivery, cash handling and PIN handover with connection-required completion.
 
 The prototype lives in [`site/`](../site/). It is intentionally not a Next.js application: it is a design and UX reference that can be opened directly in a browser, reviewed on a phone, and used to guide the production build.
 
@@ -49,27 +56,31 @@ Demo accounts:
 
 ## 2. Palette
 
+The site prototype and the canonical design package use the single normative palette in [`docs/ACCESSIBILITY.md`](ACCESSIBILITY.md). The legacy token names are kept so existing CSS keeps working; the values are the v1.2 green/orange system, not terracotta.
+
 | Token | Hex | Role | Contrast decision |
 | :--- | :--- | :--- | :--- |
-| `--green-800` | `#173F35` | Primary brand, headers, dark surfaces | White text = **11.67:1** |
-| `--green-900` | `#102E27` | Deepest surface, text on orange | White text = 14.4:1 |
-| `--green-700` | `#1D4F42` | Hover on dark surfaces | White text = 9.6:1 |
-| `--green-50` | `#F2F7F5` | Tinted cards and rows | Ink text = 13.8:1 |
-| `--orange-500` | `#F28C28` | Primary actions, highlights | Green-900 text = **4.76:1** |
-| `--orange-700` | `#A65A0F` | Orange text on light surfaces | White = **5.13:1** |
-| `--white` | `#FFFFFF` | Cards, sheets, reading surfaces | Ink text = 16.25:1 |
-| `--gray-100` | `#F2F4F3` | Secondary page background | Ink text = 15.2:1 |
-| `--gray-600` | `#52635D` | Muted text and metadata | White = **6.36:1** |
+| `--green-800` (brand) | `#173F35` | Primary brand, headers, dark surfaces | White text = **11.67:1** |
+| `--green-900` (deep text) | `#102E27` | Deepest surface; text on orange | White text = 14.4:1 |
+| `--green-700` (dark hover) | `#1D4F42` | Hover on dark surfaces | White text = 9.6:1 |
+| `--green-50` (tint) | `#F2F7F5` | Tinted cards and rows | Ink text = 13.8:1 |
+| `--green-100` (inset) | `#E3EEEA` | Inputs, counters and map wells | Ink text = 12.3:1 |
+| `--orange-500` (action) | `#F28C28` | Primary actions and highlights | Green-900 text = **4.76:1** |
+| `--orange-700` (brand text) | `#A65A0F` | Orange text and links on light surfaces | **5.13:1** on white |
+| `--white` / `--surface-card` | `#FFFFFF` | Cards, sheets, reading surfaces | Ink text = 16.25:1 |
+| `--gray-100` / `--surface-inset` | `#F2F4F3` | Secondary page background | Ink text = 15.2:1 |
+| `--gray-600` / `--ink-secondary` | `#52635D` | Secondary text and metadata | White = **6.36:1** |
 | `--red-600` | `#C62828` | Errors and critical alerts | White = **5.62:1** |
-| `--success-700` | `#17603F` | Confirmed states | White = 7.2:1 |
-| `--warning-700` | `#8A4B00` | Attention states | White = 7.4:1 |
+| `--success-700` | `#17603F` | Paid / delivered / in stock | White = **7.2:1** |
+| `--warning-700` | `#8A4B00` | Attention states | White = **7.4:1** |
 
 ### Non-negotiable colour rules
 
-1. **Never place white text on `#F28C28`.** The ratio is 2.32:1. Use `--green-900` for text on orange.
-2. **Never use `#F28C28` as body text on white.** Use `--orange-700` instead.
-3. Red is reserved for errors, destructive actions and critical alerts. Do not use it for ordinary "busy" states.
-4. Status is never colour-only. Every badge and banner pairs colour with an icon and a word.
+1. **Never place white text on orange `#F28C28`.** The ratio is 2.32:1. Orange CTAs use green-900 `#102E27` text.
+2. **Never use `#F28C28` as body text on white or linen.** Use orange-700 `#A65A0F` instead.
+3. Primary brand surfaces use green-800 `#173F35` with white text; hover on dark surfaces uses green-700 `#1D4F42`.
+4. Red is reserved for errors, destructive actions and critical alerts. Do not use it for ordinary "busy" states.
+5. Status is never colour-only. Every badge and banner pairs colour with an icon and a word.
 
 ---
 
@@ -94,13 +105,13 @@ Headings use tight tracking (`-0.025em` to `-0.05em`). Use mono for anything a p
 
 ### Customer
 
-- Warm dark-green hero with food imagery and a clear "Browse the menu" action.
+- Warm linen hero with food imagery and a clear "Browse the menu" action.
 - Search and category filters with a result count announced politely.
 - Dish sheet for modifiers and quantity; basket total stays visible.
 - Checkout supports delivery and dine-in. Delivery areas use the canonical distances:
   - Nakasero `1.562 km` — free delivery
   - Ntinda `8.093 km` — `USh 6,000`
-  - Table 4 — dine-in, no packaging or delivery fee
+  - Table T4 - dine-in, no packaging or delivery fee
 - Payment is simulated locally. The tracker shows a timeline, map, rider contact and a 4-digit handover PIN.
 
 ### Kitchen
@@ -109,7 +120,7 @@ Headings use tight tracking (`-0.025em` to `-0.05em`). Use mono for anything a p
 - Ticket shows order number, type, placed time, age, items, modifiers and notes; it never shows the handover PIN, customer phone or payment reference.
 - Prepaid tickets arrive in `PREPARING` with no Accept step; `CONFIRMED_UNPAID` COD tickets show **Accept**.
 - **Bump** moves delivery orders to `READY_FOR_PICKUP` and dine-in orders directly to `DELIVERED`.
-- Busy mode and per-item 86 toggles are scoped RPC actions, not menu edits.
+- Busy mode, kitchen-pause intake, and per-item 86 toggles are scoped RPC actions, not menu edits.
 - A browser-print docket is available per ticket; the screen remains usable if printing fails.
 
 ### Admin
@@ -125,14 +136,14 @@ Headings use tight tracking (`-0.025em` to `-0.05em`). Use mono for anything a p
 
 - Header shows rider identity, vehicle plate and a persistent connection chip.
 - Active order card puts the ETA, cash due, route, customer contact and distance first.
-- Minimum touch target is **56px**; primary actions also appear in a sticky bottom bar on phones.
-- Handover requires the 4-digit PIN (`7310` in the demo) with a maximum of three attempts and a short lockout.
+- Minimum touch target is **48px**; rider primary actions are **56px**; the absolute WCAG floor is 44px. Primary actions also appear in a sticky bottom bar on phones.
+- Handover requires the 4-digit customer PIN (`4821` in the canonical demo) with a maximum of three attempts and a short lockout.
 - Connection states:
-  - **Online** — completion verifies immediately.
+  - **Online** — PIN verification completes immediately.
   - **Weak** — verification takes longer and the UI says so.
-  - **Offline** — completion is queued on the device and shown as **Awaiting verification**. It is never reported as delivered.
-- Returning online exposes a **Sync now** action. The queued completion is only marked delivered after the sync step.
-- A rider holds at most **one active order**. The pool stays browseable, but claiming is disabled until the current delivery completes; there is no next-job queue.
+  - **Offline** — completion is blocked. The screen says the connection is required and keeps the PIN form; it never queues a delivery or reports a false success.
+- There is no offline queue and no "sync now" action. A delivery can only be completed while the server can verify the PIN.
+- The rider pool allows one active delivery at a time. Claiming is disabled until the active order is completed or released.
 
 ---
 
@@ -158,24 +169,23 @@ The active story is consistent across the customer, kitchen, admin and rider pag
 
 | Fixture | Detail |
 | :--- | :--- |
-| Customer order A | Sarah Namukasa, Nakasero, MTN MoMo, **USh 35,000** |
-| Customer order B | Brian Kato, Ntinda, COD, **USh 38,000**, change from `USh 50,000` = `USh 12,000` |
-| Dine-in | Alex Wandera, Table 4, **USh 8,000** |
-| Kitchen queue | `#1047` Miriam (New COD, Accept); `#1043` Brian and `#1044` Alex (Cooking); `#1045` Grace (Ready) |
-| Rider active | Juma Mukasa, `#1043` Brian Kato, Ntinda `8.093 km`, COD `USh 38,000` |
-| Delivery pool | `#1045` Grace Achieng, Kololo, `USh 25,000` prepaid; `#1047` Miriam Nsubuga, Bugolobi, COD `USh 27,500` |
-| Admin statuses | `#1042` and `#1043` On the way; `#1044` Cooking; `#1045` and `#1047` Ready; `#1046` Delivered |
-| Dispatch queue | `#1045` and `#1047` are unassigned, matching the "2 waiting" badge |
-| End-of-day ledger | Juma: `#1043` `USh 38,000` + `#1047` `USh 27,500` = **USh 65,500** |
+| Customer order A | Sarah Namukasa, `#1042`, Nakasero `1.562 km`, MTN MoMo, **USh 35,000** |
+| Customer order B | Brian Kato, `#1045`, Ntinda `8.093 km`, COD, **USh 38,000**, change from `USh 50,000` = `USh 12,000` |
+| Dine-in | Alex Wandera, `#1044`, Table T4, Airtel Money, **USh 8,000** |
+| Rider active | Juma Mukasa, `#1042` Sarah Nakasero `1.562 km`, prepaid `USh 35,000`, cash to collect `USh 0` |
+| Delivery pool | `#1045` Brian Kato, Ntinda `8.093 km`, COD `USh 38,000`, locked while `#1042` is active |
+| Completed cash ledger | `#1043` `USh 38,000` + `#1047` `USh 27,500` = **USh 65,500** due to the drawer |
+| Admin statuses | `#1044` PREPARING (dine-in); `#1045` PREPARING · unassigned; `#1042` CLAIMED by Juma |
+| Dispatch queue | `#1045` is the only unassigned delivery |
 
-All data is local. Refreshing the page resets the demo except for the rider connection and pending-completion keys stored in `localStorage`. The kitchen snapshot is earlier: `#1047` is accepted and bumped there before the admin/rider snapshot shows it Ready. The admin ledger row is the end-of-day settlement example after both Juma orders are delivered; the rider page shows the earlier `#1043` delivery in progress.
+All data is local. Refreshing the page resets the demo. No delivery completion is stored offline; the prototype never reports a delivery that the server has not verified.
 
 ---
 
 ## 7. Accessibility checklist
 
 - WCAG 2.2 AA contrast for normal text and UI controls.
-- Visible 3px focus ring; orange on dark surfaces, green on light surfaces.
+- Visible 3px focus ring; ink on light surfaces, linen on dark surfaces.
 - Skip link on every page.
 - Semantic landmarks and one `h1` per page.
 - Minimum 48px targets on customer/admin screens, 56px on rider screens.
@@ -185,7 +195,7 @@ All data is local. Refreshing the page resets the demo except for the rider conn
 - Toasts use `aria-live` and `role="alert"` for errors.
 - `prefers-reduced-motion` collapses animation and smooth scrolling.
 - Rider PIN supports touch and physical keyboard input.
-- Rider offline completion never fakes success; it queues and exposes retry.
+- Rider offline completion is blocked with an explicit message; it never fakes success and never queues a delivery.
 
 The production verification rules remain in [`docs/ACCESSIBILITY.md`](ACCESSIBILITY.md).
 
@@ -205,7 +215,7 @@ Manual checks:
 
 1. Open each portal at 360px, 768px and 1280px widths.
 2. Tab through the page and confirm focus is always visible.
-3. In the rider app, switch to **Offline**, complete the PIN, confirm the queued state, reconnect, then use **Sync now**.
+3. In the rider app, switch to **Offline** and confirm completion is blocked with a clear message; reconnect and complete the PIN successfully.
 4. Confirm the admin "Ready for dispatch" count matches the unassigned Ready orders.
 5. Confirm the customer total remains `USh 35,000` for the preloaded Sarah basket and `USh 38,000` for the Brian COD demo.
 
@@ -217,6 +227,16 @@ Manual checks:
 - Admin and rider data are separate local fixtures, not a shared database.
 - Images are static local assets; missing dish photos use the green/orange placeholder SVG.
 - CSV reports are generated in the browser.
-- The rider pending completion is stored with `localStorage`; it is not encrypted or synced.
-- Order `#1047` uses `USh 27,500` COD on both the admin and rider screens. [`CANONICAL_EXAMPLES.md`](CANONICAL_EXAMPLES.md) defines Juma's `USh 65,500` end-of-day ledger as `#1043` `USh 38,000` + `#1047` `USh 27,500`.
+- The prototype does not store delivery completion offline. Cash and order figures match [`CANONICAL_EXAMPLES.md`](CANONICAL_EXAMPLES.md): `#1043` `USh 38,000` + `#1047` `USh 27,500` = `USh 65,500`.
 - Production must implement the security rules in [`README.md`](../README.md) and the API contracts in [`docs/API_CONTRACTS.md`](API_CONTRACTS.md).
+
+---
+
+## 10. Revision History
+
+| Version | Date | Change |
+| :--- | :--- | :--- |
+| 1.5.0 | 2026-11-13 | Added explicit version/brand metadata and canonicalized the dine-in table as `T4`. |
+| 1.3.0 | 2026-11-10 | Unified touch-target wording and added kitchen intake pause. |
+| 1.2.0 | 2026-11-09 | Four portals, kitchen behaviour, no rider queue, canonical `#1047` COD, Juma 65,500 ledger. |
+

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RIDER APP — active delivery, pool claims, PIN handover, offline-safe sync
+   RIDER APP — active delivery, pool claims, PIN handover, connection-required completion
    All data is local demo data. No network requests are made.
    ========================================================================== */
 
@@ -20,8 +20,7 @@
   } = window.MM;
 
   const CONNECTION_KEY = "mm-rider-connection-v2";
-  const PENDING_KEY = "mm-rider-pending-v2";
-  const PIN_CODE = "7310";
+  const PIN_CODE = "4821";
   const PIN_MAX_ATTEMPTS = 3;
   const PIN_LOCK_SECONDS = 20;
 
@@ -31,97 +30,74 @@
   const deliveryPool = [
     {
       id: "1045",
-      customer: "Grace Achieng",
-      firstName: "Grace",
-      phone: "+256 705 888 112",
-      phoneHref: "+256705888112",
-      area: "Kololo",
-      address: "Plot 22 Acacia Avenue, Kololo",
-      distance: "3.4 km",
-      eta: "12 min",
-      arrive: "13:17",
-      placed: "13:08",
-      status: "Ready for pickup",
-      payment: "MTN MoMo",
-      cod: false,
-      total: 25000,
-      items: [
-        { name: "Quarter Charcoal Grilled Chicken", qty: 1, price: 18000, mods: "No onions" },
-        { name: "Golden Chips", qty: 1, price: 6000, mods: "" }
-      ],
-      packaging: 1000,
-      delivery: 0,
-      note: "Leave at reception if I do not answer."
-    },
-    {
-      id: "1047",
-      customer: "Miriam Nsubuga",
-      firstName: "Miriam",
-      phone: "+256 703 419 882",
-      phoneHref: "+256703419882",
-      area: "Bugolobi",
-      address: "Plot 5 Spring Road, Bugolobi",
-      distance: "4.2 km",
-      eta: "15 min",
-      arrive: "13:27",
-      placed: "13:12",
+      customer: "Brian Kato",
+      firstName: "Brian",
+      phone: "+256 772 000 222",
+      phoneHref: "+256772000222",
+      area: "Ntinda",
+      address: "Plot 8 Ntinda Road, Ntinda",
+      landmark: "Opposite Ntinda Shopping Complex · white gate",
+      distance: "8.093 km",
+      eta: "18 min",
+      arrive: "13:10",
+      placed: "12:46",
       status: "Ready for pickup",
       payment: "Cash on delivery",
       cod: true,
-      total: 27500,
+      total: 38000,
+      tendered: 50000,
+      change: 12000,
       items: [
-        { name: "Chicken Luwombo", qty: 1, price: 24000, mods: "Extra chilli on the side" },
-        { name: "Extra chilli", qty: 1, price: 1000, mods: "" }
+        { name: "Smoked Beef Luwombo", qty: 1, price: 26000, mods: "Extra chilli on the side" },
+        { name: "Cold-Pressed Passion Juice", qty: 1, price: 5000, mods: "No ice" }
       ],
       packaging: 1000,
-      delivery: 1500,
-      note: "Cash on delivery · Extra chilli on the side."
+      delivery: 6000,
+      note: "Cash on delivery · Call when at the gate. Gate code 1234."
     }
   ];
 
   const firstOrder = {
-    id: "1043",
-    customer: "Brian Kato",
-    firstName: "Brian",
-    phone: "+256 701 234 567",
-    phoneHref: "+256701234567",
-    area: "Ntinda",
-    address: "Plot 8 Ntinda Road, Ntinda",
-    landmark: "Opposite Ntinda Shopping Complex · white gate",
-    distance: "8.093 km",
-    eta: "18 min",
+    id: "1042",
+    customer: "Sarah Namukasa",
+    firstName: "Sarah",
+    phone: "+256 772 000 111",
+    phoneHref: "+256772000111",
+    area: "Nakasero",
+    address: "Plot 14 Lumumba Avenue, Nakasero Hill",
+    landmark: "White gate opposite the fuel station",
+    distance: "1.562 km",
+    eta: "12 min",
     arrive: "13:10",
-    placed: "12:52",
-    status: "Ready for pickup",
-    payment: "Cash on delivery",
-    cod: true,
-    total: 38000,
-    tendered: 50000,
-    change: 12000,
+    placed: "12:35",
+    status: "On the way",
+    payment: "MTN MoMo",
+    cod: false,
+    total: 35000,
+    tendered: 0,
+    change: 0,
     items: [
-      { name: "Smoked Beef Luwombo", qty: 1, price: 26000, mods: "Extra chilli on the side" },
-      { name: "Cold-Pressed Passion Juice", qty: 1, price: 5000, mods: "No ice" }
+      { name: "Whole Tilapia Flame Combo", qty: 1, price: 32000, mods: "" },
+      { name: "Extra Garlic Pepper Dip", qty: 1, price: 2000, mods: "" }
     ],
     packaging: 1000,
-    delivery: 6000,
-    note: "Cash on delivery · Call when at the gate. Gate code 1234."
+    delivery: 0,
+    note: "Prepaid. Call on arrival. Handover PIN only after the customer inspects the seal."
   };
 
   let currentOrder = firstOrder;
 
   let state = {
     connection: storageGet(CONNECTION_KEY, "online"),
-    pending: storageGet(PENDING_KEY, null),
     onShift: true,
     delivered: false,
     delivery: null,
     deliveriesDone: 0,
-    cashHeld: 0,
-    status: "Ready for pickup"
+    cashHeld: 65500,
+    status: "On the way"
   };
 
   if (["online", "weak", "offline"].indexOf(state.connection) === -1) state.connection = "online";
-  if (state.pending && state.pending.id !== currentOrder.id) state.pending = null;
 
   /* ---------------------------------------------------------------------
      Elements
@@ -137,9 +113,6 @@
     pageStatusText: document.getElementById("pageStatusText"),
     offlineBanner: document.getElementById("offlineBanner"),
     weakBanner: document.getElementById("weakBanner"),
-    pendingBanner: document.getElementById("pendingBanner"),
-    pendingText: document.getElementById("pendingText"),
-    syncPending: document.getElementById("syncPending"),
     activeOrderCard: document.getElementById("activeOrderCard"),
     activeOrderBody: document.getElementById("activeOrderBody"),
     deliveredPanel: document.getElementById("deliveredPanel"),
@@ -184,10 +157,6 @@
     storageSet(CONNECTION_KEY, state.connection);
   }
 
-  function savePending() {
-    storageSet(PENDING_KEY, state.pending);
-  }
-
   function totalUnits(order) {
     return order.items.reduce(function (sum, item) { return sum + item.qty; }, 0);
   }
@@ -207,16 +176,11 @@
     return state.connection === "online" ? "Online" : state.connection === "weak" ? "Weak signal" : "Offline";
   }
 
-  function isPending() {
-    return Boolean(state.pending && state.pending.id === currentOrder.id);
-  }
-
   /* ---------------------------------------------------------------------
      Render — active order
      --------------------------------------------------------------------- */
   function orderTemplate(order) {
-    const pending = isPending();
-    const statusText = pending ? "Awaiting verification" : state.status;
+    const statusText = state.status;
     const quantity = totalUnits(order);
     const firstName = order.firstName || order.customer.split(" ")[0];
 
@@ -237,8 +201,8 @@
       '<div class="order-topbar">' +
         '<div class="cluster">' +
           '<span class="order-number">#' + escapeHtml(order.id) + "</span>" +
-          '<span class="badge ' + (pending ? "badge-warning" : "badge-orange") + '">' +
-            icon(pending ? "sync" : "bike") + escapeHtml(statusText) +
+          '<span class="badge badge-orange">' +
+            icon("bike") + escapeHtml(statusText) +
           "</span>" +
         "</div>" +
         paymentBadge(order) +
@@ -246,14 +210,14 @@
 
       '<div class="order-hero">' +
         "<div>" +
-          '<span class="label">' + (pending ? "Queued at" : "Arrive by") + "</span>" +
-          '<div class="eta-big">' + escapeHtml(pending ? state.pending.at : order.arrive) + "</div>" +
+          '<span class="label">Arrive by</span>' +
+          '<div class="eta-big">' + escapeHtml(order.arrive) + "</div>" +
           '<div class="eta-meta">' +
-            (pending ? "Waiting for a signal to verify" : escapeHtml(order.eta + " · " + order.distance)) +
+            escapeHtml(order.eta + " · " + order.distance) +
           "</div>" +
         "</div>" +
         '<div class="order-amount">' +
-          "<span>" + (pending ? "Cash collected" : order.cod ? "Collect cash" : "Prepaid") + "</span>" +
+          "<span>" + (order.cod ? "Collect cash" : "Prepaid") + "</span>" +
           "<strong>" + money(order.total) + "</strong>" +
         "</div>" +
       "</div>" +
@@ -307,17 +271,12 @@
 
         '<div class="order-note">' + icon("info") + "<span>" + escapeHtml(order.note) + "</span></div>" +
 
-        (pending
-          ? '<div class="order-note order-note-warning">' + icon("alert") +
-              "<span>This handover is saved on your phone but not verified yet. Tap Sync now when you have signal.</span></div>"
-          : "") +
-
         '<div class="big-actions">' +
-          '<button class="btn btn-secondary" type="button" data-navigate' + (pending ? ' disabled aria-disabled="true"' : "") + ">" +
+          '<button class="btn btn-secondary" type="button" data-navigate>' +
             icon("navigation") + "Navigate" +
           "</button>" +
-          '<button class="btn btn-primary" type="button" data-complete' + (pending ? ' disabled aria-disabled="true"' : "") + ">" +
-            icon(pending ? "sync" : "check-circle") + (pending ? "Queued" : "Complete") +
+          '<button class="btn btn-primary" type="button" data-complete>' +
+            icon("check-circle") + "Complete" +
           "</button>" +
         "</div>" +
 
@@ -349,17 +308,16 @@
       return;
     }
     els.riderSticky.hidden = false;
-    const pending = isPending();
     const navigate = els.riderSticky.querySelector("[data-navigate]");
     const complete = els.riderSticky.querySelector("[data-complete]");
     if (navigate) {
-      navigate.disabled = pending;
-      navigate.setAttribute("aria-disabled", String(pending));
+      navigate.disabled = false;
+      navigate.removeAttribute("aria-disabled");
     }
     if (complete) {
-      complete.disabled = pending;
-      complete.setAttribute("aria-disabled", String(pending));
-      complete.innerHTML = icon(pending ? "sync" : "check-circle") + (pending ? "Queued" : "Complete");
+      complete.disabled = false;
+      complete.removeAttribute("aria-disabled");
+      complete.innerHTML = icon("check-circle") + "Complete";
     }
   }
 
@@ -389,7 +347,7 @@
     els.poolList.innerHTML = deliveryPool
       .filter(function (order) { return order.id !== currentOrder.id; })
       .map(function (order) {
-        const claimLabel = !state.onShift ? "Off shift" : state.delivered ? "Claim delivery" : "Finish active delivery";
+        const claimLabel = !state.delivered ? "Finish #" + currentOrder.id + " first" : state.onShift ? "Claim delivery" : "Off shift";
         return (
           '<article class="pool-card">' +
             '<div class="pool-top">' +
@@ -405,8 +363,8 @@
               "<span>" + icon("banknote") + money(order.total) + "</span>" +
             "</div>" +
             '<p class="pool-note">' + icon("pin") + "<span>" + escapeHtml(order.note) + "</span></p>" +
-            '<button class="btn btn-primary" type="button" data-claim="' +
-              escapeHtml(order.id) + '"' + (canClaim ? "" : " disabled") + ">" +
+            '<button class="btn ' + (!state.delivered || !state.onShift ? "btn-secondary" : "btn-primary") + '" type="button" data-claim="' +
+              escapeHtml(order.id) + '"' + (!state.delivered || !state.onShift ? " disabled" : "") + ">" +
               icon("plus") + claimLabel +
             "</button>" +
           "</article>"
@@ -419,11 +377,9 @@
      Render — shift summary
      --------------------------------------------------------------------- */
   function renderShift() {
-    const pending = isPending();
     const activeCash = !state.delivered && currentOrder.cod ? currentOrder.total : 0;
-    const pendingCash = pending && state.pending.cod ? state.pending.amount : 0;
-    const cash = state.cashHeld + activeCash + pendingCash;
-    const cashLabel = pending || (!state.delivered && currentOrder.cod) ? "COD due" : "Cash held";
+    const cash = state.cashHeld + activeCash;
+    const cashLabel = !state.delivered && currentOrder.cod ? "COD due" : "Cash held";
 
     els.shiftDeliveries.textContent = String(7 + state.deliveriesDone);
     els.shiftCashLabel.textContent = cashLabel;
@@ -467,20 +423,13 @@
      Render — header, connection and banners
      --------------------------------------------------------------------- */
   function renderStatusHeader() {
-    const pending = isPending();
-    els.pageStatusBadge.className = "badge badge-lg " +
-      (state.delivered ? "badge-success" : pending ? "badge-warning" : "badge-orange");
+    els.pageStatusBadge.className = "badge badge-lg " + (state.delivered ? "badge-success" : "badge-orange");
 
     if (state.delivered) {
       els.pageTitle.textContent = "Delivery complete";
       els.pageSub.textContent = "Order #" + currentOrder.id + " · verified";
       els.pageStatusText.textContent = "Delivered";
       els.pageStatusBadge.querySelector("use").setAttribute("href", "#i-check-circle");
-    } else if (pending) {
-      els.pageTitle.textContent = "Delivery queued";
-      els.pageSub.textContent = "Order #" + currentOrder.id + " · waiting for a connection";
-      els.pageStatusText.textContent = "Awaiting verification";
-      els.pageStatusBadge.querySelector("use").setAttribute("href", "#i-sync");
     } else {
       els.pageTitle.textContent = "Active delivery";
       els.pageSub.textContent = "Order #" + currentOrder.id + " · " + currentOrder.area + " · " + currentOrder.distance;
@@ -501,28 +450,14 @@
 
     els.offlineBanner.hidden = state.connection !== "offline";
     els.weakBanner.hidden = state.connection !== "weak";
-    els.pendingBanner.hidden = !state.pending;
-
-    if (state.pending) {
-      const pending = state.pending;
-      const verb = state.connection === "offline"
-        ? "is saved on this phone and will be verified when you reconnect."
-        : state.connection === "weak"
-          ? "is ready to sync over this weak connection. Keep the screen open."
-          : "is ready to verify. Sync it to update your ledger.";
-      els.pendingText.textContent = "Order #" + pending.id + " completed at " + pending.at + " " + verb;
-      els.syncPending.disabled = state.connection === "offline";
-      els.syncPending.innerHTML = icon(state.connection === "offline" ? "clock" : "sync") +
-        (state.connection === "offline" ? "Waiting" : "Sync now");
-    }
 
     const hints = {
-      online: "You are online. Delivery updates sync immediately.",
-      weak: "Weak connection. Updates may take longer — keep this screen open until they confirm.",
-      offline: "Offline mode. Completing a delivery queues it securely on this phone."
+      online: "You are online. The handover PIN can be verified immediately.",
+      weak: "Weak connection. Keep this screen open while the PIN is verified.",
+      offline: "Offline mode. Completing a delivery is blocked until you reconnect."
     };
     els.connectionHint.lastElementChild.textContent =
-      "Demo control: switch connection states to preview safe retry. " + hints[state.connection];
+      "Demo control: switch connection states to preview the offline block. " + hints[state.connection];
 
     Array.prototype.forEach.call(
       els.connectionSheet.querySelectorAll('input[name="riderConnection"]'),
@@ -605,10 +540,6 @@
   }
 
   function openPin() {
-    if (isPending()) {
-      toast("This handover is already queued. Sync it before starting another.", "error");
-      return;
-    }
     if (state.delivered) return;
 
     window.clearInterval(pinLockTimer);
@@ -686,21 +617,10 @@
     setKeypadDisabled(true);
 
     if (state.connection === "offline") {
-      window.setTimeout(function () {
-        closeSheet(els.pinSheet);
-        setKeypadDisabled(false);
-        state.pending = {
-          id: currentOrder.id,
-          customer: currentOrder.customer,
-          at: nowTime(),
-          amount: currentOrder.total,
-          cod: currentOrder.cod
-        };
-        savePending();
-        renderAll();
-        toast("Completion saved on this phone. Reconnect and tap Sync now to verify.", "success");
-        haptic([20, 50, 20]);
-      }, 350);
+      showPinError("A connection is required to verify the handover. Reconnect and try again.");
+      setKeypadDisabled(false);
+      toast("Offline. Completion is blocked until the server can verify the PIN.", "error");
+      haptic([30, 60, 30]);
       return;
     }
 
@@ -716,7 +636,7 @@
   }
 
   /* ---------------------------------------------------------------------
-     Completion and sync
+     Completion
      --------------------------------------------------------------------- */
   function finalizeDelivery() {
     const order = currentOrder;
@@ -728,10 +648,8 @@
       cod: order.cod,
       at: nowTime()
     };
-    state.pending = null;
     state.deliveriesDone += 1;
     if (order.cod) state.cashHeld += order.total;
-    savePending();
     renderAll();
 
     const cashNote = order.cod
@@ -747,27 +665,11 @@
     }
   }
 
-  function syncPendingDelivery() {
-    if (!state.pending) return;
-    if (state.connection === "offline") {
-      toast("Still offline. Move to an area with signal, then try again.", "error");
-      haptic([20, 40, 20]);
-      return;
-    }
-
-    setBusy(els.syncPending, true, "Syncing…");
-    const delay = state.connection === "weak" ? 1700 : 850;
-    window.setTimeout(function () {
-      setBusy(els.syncPending, false);
-      finalizeDelivery();
-    }, delay);
-  }
-
   /* ---------------------------------------------------------------------
      Orders, navigation and claims
      --------------------------------------------------------------------- */
   function handleNavigate() {
-    if (isPending() || state.delivered) return;
+    if (state.delivered) return;
 
     if (state.status !== "On the way") {
       state.status = "On the way";
@@ -797,7 +699,8 @@
     if (!order) return;
 
     if (!state.delivered) {
-      toast("Finish delivery #" + currentOrder.id + " before claiming another.", "error");
+      toast("Finish #" + currentOrder.id + " before claiming another delivery.", "error");
+      haptic([20, 40, 20]);
       return;
     }
 
@@ -808,9 +711,7 @@
     currentOrder = order;
     state.delivered = false;
     state.delivery = null;
-    state.pending = null;
     state.status = "Assigned";
-    savePending();
     renderAll();
     toast("Delivery #" + order.id + " started. Navigate when you are ready.", "success");
     haptic([20, 40, 20]);
@@ -872,11 +773,10 @@
   });
 
   els.pinVerify.addEventListener("click", verifyPin);
-  els.syncPending.addEventListener("click", syncPendingDelivery);
 
   els.offlineRetry.addEventListener("click", function () {
     if (state.connection === "offline") {
-      toast("Opening connection settings. Choose Online to restore sync.", "error");
+      toast("Opening connection settings. Choose Online to restore connectivity.", "error");
     }
     openSheet(els.connectionSheet);
   });
@@ -893,15 +793,13 @@
 
     if (next === "online" && previous !== "online") {
       toast(
-        state.pending
-          ? "Back online. Tap Sync now to verify the queued completion."
-          : "Back online. Delivery updates will sync immediately.",
+        "Back online. Complete the handover with the customer PIN when ready.",
         "success"
       );
     } else if (next === "weak") {
       toast("Weak connection. Keep the screen open until actions confirm.");
     } else if (next === "offline") {
-      toast("Offline. New completions will be queued on this phone.", "error");
+      toast("Offline. Completion is blocked until you reconnect.", "error");
     }
     haptic(12);
   });

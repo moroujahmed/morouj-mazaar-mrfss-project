@@ -3,8 +3,8 @@
 | Field | Value |
 | :--- | :--- |
 | **Status** | Normative |
-| **Version** | 1.2.0 |
-| **Date** | 2026-11-09 |
+| **Version** | 1.5.0 |
+| **Date** | 2026-11-13 |
 | **Supersedes** | v1.0 generic HMAC contract, OTP prose, OSM tiles, ESC/POS assumptions, background-GPS promise |
 | **Authority** | `DECISIONS.md` ADR-002/003/004/005/007/009/014/016, `API_CONTRACTS.md`, migration |
 
@@ -34,14 +34,16 @@ Secrets live in the hosting secret manager or local `.env.local`. They are never
 ### 2.1 Initiation
 
 1. Server creates the order in `PENDING_PAYMENT` with integer totals and a unique `order_token`.
-2. Server calls Flutterwave `POST https://api.flutterwave.com/v3/payments` with:
-   - `tx_ref = orders.order_token`;
+2. Server calls `start_payment_attempt(order_token, method, 'flutterwave')`, which allocates the next `attempt_number` and sets `tx_ref = '<order_token>-<attempt_number>'`.
+3. Server calls Flutterwave `POST https://api.flutterwave.com/v3/payments` with:
+   - `tx_ref = '<order_token>-<attempt_number>'` (never the bare token);
    - `amount` and `currency = "UGX"`;
    - customer name/phone/email placeholder;
    - `redirect_url` to the customer tracker return route;
    - approved payment options for MTN/Airtel/card.
-3. Server stores the provider response reference in `payment_transactions` and returns the hosted-checkout URL.
-4. The browser redirects to Flutterwave. No card data enters the app.
+4. Server stores the provider response reference in `payment_transactions` and returns the hosted-checkout URL.
+5. A retry abandons the open attempt and allocates a new reference; a late webhook for an abandoned attempt is recorded but does not mark the current attempt paid.
+6. The browser redirects to Flutterwave. No card data enters the app.
 
 ### 2.2 Webhook Authentication
 
@@ -56,9 +58,9 @@ const ok = received.length === expected.length &&
 
 - Reject a missing/mismatched hash with `401` and no state change.
 - Do not trust the webhook body's status alone.
-- On a valid event, call `GET https://api.flutterwave.com/v3/transactions/{id}/verify` with the secret key.
-- Compare the verified amount, currency, and `tx_ref` to the stored order.
-- Only then mark the payment successful.
+- On a valid event, resolve `tx_ref` with `resolve_payment_tx_ref` to exactly one order/attempt, then call `GET https://api.flutterwave.com/v3/transactions/{id}/verify` with the secret key.
+- Compare the verified amount, currency, and `tx_ref` to the stored attempt (not just the order).
+- Only then mark that attempt and the order paid; an event for an abandoned attempt must not satisfy the current attempt.
 
 ### 2.3 Idempotency and Late Events
 
@@ -90,6 +92,7 @@ const ok = received.length === expected.length &&
 - First-time COD customers must verify. Returning customers with a delivered order may skip when the setting permits.
 - If the provider is down, COD checkout is disabled with a clear message; do not silently bypass.
 - Status notifications are written to the `notifications` outbox and dispatched with bounded retries and a dead-letter state. Dine-in orders do not receive delivery-status SMS.
+- The dispatcher ships provisional operational copy for the v1 status templates; exact wording and the sender ID remain founder dependencies (F-15/F-44). Approved copy can be supplied per row in `payload.message` without a code change.
 - WhatsApp is a human support link in v1, not an automated channel.
 
 Webhook/callback authentication for delivery receipts must be verified before updating a notification as `SENT`.
@@ -103,6 +106,7 @@ Webhook/callback authentication for delivery receipts must be verified before up
 - Production uses a self-hosted OSRM instance with a Uganda/OSM extract.
 - Development uses a mock adapter or the public demo server.
 - `/api/distance` accepts only validated coordinates, quantizes them for the cache key, and returns integer metres plus duration.
+- Distance is measured from the restaurant coordinates to the destination. Prepaid delivery accepts routes up to `max_delivery_radius_km` (15.0 km); COD checkout additionally enforces `cod_max_radius_km` (8.1 km).
 - Cache identical routes for 24 hours.
 - If OSRM fails and no valid cache exists, return `DISTANCE_UNAVAILABLE` and block checkout. Never return a Haversine estimate as the final fee.
 - Rate limit: 30 requests/minute/IP in production.
@@ -115,14 +119,18 @@ GET /api/distance?lat=0.3245&lng=32.5782
 
 ```json
 {
-  "distanceM": 1562,
-  "durationSeconds": 212,
-  "source": "OSRM",
-  "cached": false
+  "success": true,
+  "data": {
+    "distanceM": 1562,
+    "distanceKm": 1.562,
+    "durationSeconds": 212,
+    "source": "OSRM",
+    "cached": false
+  }
 }
 ```
 
-Errors use `{ "code": "DISTANCE_UNAVAILABLE" | "DISTANCE_OUT_OF_BOUNDS" | "VALIDATION_ERROR", "message": "..." }`.
+Errors use `{ "success": false, "error": { "code": "DISTANCE_UNAVAILABLE" | "DISTANCE_OUT_OF_BOUNDS" | "VALIDATION_ERROR", "message": "..." } }`.
 
 ### 4.3 Map Tiles and Leaflet
 
@@ -152,8 +160,8 @@ Errors use `{ "code": "DISTANCE_UNAVAILABLE" | "DISTANCE_OUT_OF_BOUNDS" | "VALID
 
 - Send at most one point every 15 seconds or every 20 metres, whichever is later.
 - Batch up to 10 points.
-- Store unsent points in IndexedDB (not `localStorage`) with a bounded queue (e.g., 500 points / 30 minutes).
-- Retry with exponential backoff and jitter. Drop the oldest points only after the bound is reached.
+- Store unsent points in IndexedDB (not `localStorage`) with a bounded queue: at most 50 points or 10 minutes of history.
+- Retry with exponential backoff and jitter. Drop the oldest points once the bound is reached.
 - When reconnecting, replay in timestamp order; the server rejects points for a completed order.
 - Show a visible “GPS paused/offline” state. Do not show a moving map when data is stale.
 
@@ -168,12 +176,14 @@ Errors use `{ "code": "DISTANCE_UNAVAILABLE" | "DISTANCE_OUT_OF_BOUNDS" | "VALID
 ## 6. Printing and Receipts
 
 - MVP uses browser print (`window.print()` + `@media print`) to a 58 mm or 80 mm thermal printer.
+- `GET /api/print/receipt/[orderId]` returns `text/html; charset=utf-8` docket markup for kitchen/admin, ready for the browser print dialog. ESC/POS is deferred per ADR-007.
 - The print stylesheet defines roll width, margins, font size, and page breaks.
 - Kitchen dockets show order number, time, type, items/modifiers, notes, and payment status. They never show the handover PIN.
 - Customer receipts show masked phone, item totals, fees, total, order token/QR, and the legal footer from the founder-approved content.
 - A reprint button is available to kitchen/admin and writes an audit row.
 - ESC/POS over Web Bluetooth/USB is a future enhancement, not a launch dependency.
 - If printing fails, the kitchen can use a handwritten docket; the order remains visible on the KDS.
+- The HTML docket and print CSS must use the same totals as `CANONICAL_EXAMPLES.md`; the route never prints the handover PIN.
 
 Canonical receipt totals must match `CANONICAL_EXAMPLES.md`; do not hardcode old values in templates.
 
@@ -199,9 +209,9 @@ Canonical receipt totals must match `CANONICAL_EXAMPLES.md`; do not hardcode old
 
 | Device | Requirement |
 | :--- | :--- |
-| Kitchen tablet/PC | Current Chrome/Edge, stable power, printer installed, sound enabled once per session |
-| Rider phone | Android Chrome 120+ or iOS Safari 17+, GPS, data plan, mount, power bank |
-| Admin laptop | Current Chrome/Edge/Firefox/Safari |
+| Kitchen tablet/PC | Chrome 110+ or Edge 110+, stable power, printer installed, sound enabled once per session |
+| Rider phone | Android Chrome 110+ or iOS Safari 16+, GPS, data plan, mount, power bank |
+| Admin laptop | Chrome 110+, Edge 110+, Firefox 110+, or Safari 16+ |
 | Printer | 58 mm or 80 mm thermal, OS driver installed; browser print is the fallback |
 
 KDS audio:
@@ -233,6 +243,8 @@ KDS audio:
 
 | Version | Date | Change |
 | :--- | :--- | :--- |
-| 1.0.0 | 2026-10-29 | Original integration draft. |
-| 1.1.0 | 2026-10-29 | Amendment banner only. |
+| 1.5.0 | 2026-11-13 | Moved Flutterwave initiation/webhook verification to per-attempt `tx_ref` and `resolve_payment_tx_ref`; documented abandoned-attempt isolation. |
+| 1.3.0 | 2026-11-10 | Aligned distance envelope and response, telemetry queue bounds, browser minimums, and HTML print route. |
 | 1.2.0 | 2026-11-09 | Corrected Flutterwave, OTP, OSRM, telemetry, printing, deep-link, and failure contracts. |
+| 1.1.0 | 2026-10-29 | Amendment banner only. |
+| 1.0.0 | 2026-10-29 | Original integration draft. |

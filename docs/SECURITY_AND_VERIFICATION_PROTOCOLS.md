@@ -3,8 +3,8 @@
 | Field | Value |
 | :--- | :--- |
 | **Status** | Normative |
-| **Version** | 1.2.0 |
-| **Date** | 2026-11-09 |
+| **Version** | 1.5.0 |
+| **Date** | 2026-11-13 |
 | **Supersedes** | v1.0 custom sessions, plaintext PINs, in-memory lockout, and OTP prose |
 | **Authority** | `supabase/migrations/20261029000000_initial_schema.sql`, `API_CONTRACTS.md`, `DECISIONS.md` ADR-001/002/003/013 |
 
@@ -24,6 +24,7 @@ This document defines the security controls that the production implementation m
 | PIN or PII leakage | Column privileges revoked, safe RPC payloads, no raw `postgres_changes` on orders/telemetry |
 | Webhook forgery | Flutterwave `verif-hash` shared-secret comparison plus independent transaction verification |
 | Replay / duplicate webhook | `webhook_events(provider, provider_event_id)` unique constraint and processed-at state |
+| Stale payment webhook | Per-attempt immutable `tx_ref` + `resolve_payment_tx_ref`; a late event for an abandoned attempt cannot mark the current attempt paid |
 | Brute force | Upstash distributed limits, Supabase Auth lockout, database PIN attempts/lockout |
 | OSRM scraping | Authenticated distance proxy, coordinate quantisation, 24 h cache, per-IP rate limit |
 | Search-path hijack | Every `SECURITY DEFINER` function sets `search_path = public, pg_temp` |
@@ -38,7 +39,7 @@ All staff (`ADMIN`, `KITCHEN`, `RIDER`) authenticate with **Supabase Auth**.
 
 1. The login screen accepts a Ugandan phone number and a **6-digit staff PIN**.
 2. The server normalizes the phone to E.164 and maps it to the synthetic email
-   `{digits}@staff.bazaareats.com`.
+   `{digits}@staff.moroujmazaar.com`.
 3. The server calls `signInWithPassword`. Supabase stores only the password hash.
 4. The resulting JWT populates `auth.uid()` for RLS, RPCs, and Broadcast.
 5. Sessions last 12 hours. Logout revokes the refresh token.
@@ -93,14 +94,14 @@ Middleware denies by default. Every server action repeats the role check; middle
 6. On failure increments `failed_pin_attempts`; at `pin_max_attempts` (3) sets `pin_locked_until` to `now() + pin_lock_minutes` (15) and `security_flag = 'PIN_LOCKED'`.
 7. On success transitions to `DELIVERED`, sets `delivered_at`, clears attempts and lockout, and for COD sets `payment_status = 'PAID'` and `cod_collected_at`.
 
-The rider UI reports the returned `code` (`INVALID_HANDOVER_PIN`, `PIN_LOCKED`, `TOO_FAR_FROM_DESTINATION`, `ORDER_STATE_INVALID`) and remaining attempts. It must never describe a queued offline completion as delivered. An offline completion is stored locally, shown as **Awaiting verification**, and sent to `verify_delivery_pin` only after reconnection.
+The rider UI reports the returned `code` (`INVALID_HANDOVER_PIN`, `PIN_LOCKED`, `TOO_FAR_FROM_DESTINATION`, `ORDER_STATE_INVALID`) and remaining attempts. Completion requires a connection: while offline, the UI blocks the handover with an explanation and keeps the PIN form. It never queues the completion, never offers “sync now”, and never reports “Delivered” before `verify_delivery_pin` succeeds.
 
-### 3.3 Offline queue
+### 3.3 Offline completion
 
-- Queue only the completion intent, never the PIN in plaintext logs or analytics.
-- Retry with exponential backoff and a visible sync state.
-- A queued item is not part of the rider's cash liability until the server returns success.
-- If verification ultimately fails, the rider is told to contact the customer or admin; the order remains open.
+- Do not store the completion intent or the PIN locally; offline completion is blocked.
+- No background retry or replay of a handover exists, so no completion can be reported late.
+- Cash liability changes only after the server returns success.
+- If the connection is unavailable, the rider is told to reconnect or contact the customer or admin; the order remains open.
 
 ---
 
@@ -151,11 +152,11 @@ Validation requirements:
 - Delivery requires coordinates and an address; dine-in requires a valid table token.
 - Payment method in the approved enum.
 - `idempotency_key` required and unique per customer/session; a replay returns the existing order.
-- Store-open gate checked server-side in `Africa/Kampala`.
+- Store-open gate checked server-side in `Africa/Kampala`; kitchen-pause gate checked against `app_settings.is_kitchen_paused` and returns `KITCHEN_PAUSED`.
 - MOV checked against items + modifiers only; dine-in MOV is 0.
 - Packaging is 1,000 for delivery and 0 for dine-in.
 - Delivery fee is computed from integer `road_distance_m`; food totals never come from the client.
-- `total_amount` is generated from its components and protected by a trigger.
+- `total_amount` is a generated column; direct writes to it are rejected by PostgreSQL.
 - Promotions are not part of v1.
 
 ---
@@ -170,7 +171,34 @@ Validation requirements:
 | OTP send | 3/hour/phone | Upstash + database |
 | Handover PIN | 3 attempts/order, then 15-minute lock | PostgreSQL |
 | Public tracker | 60 requests/minute/token | Upstash |
-| Feedback | 3 submissions/order | PostgreSQL |
+| Feedback | 1 submission/order (DB-enforced) | PostgreSQL |
+
+### 5.1 First-Time Customer OTP Verification Gate
+* If a customer selects **Cash on Delivery**, the backend checks the customer's phone number against past order history:
+  * **Verified Returning Customer (Has $\ge 1$ successfully delivered order):** Allowed to checkout immediately without SMS verification.
+  * **First-Time Customer:** Checkout halts at a verification modal: *"Enter the 6-digit code sent via SMS to verify your cash order."*
+* An automated one-time SMS verification code is dispatched through Africa's Talking (mock adapter locally). The order enters `CONFIRMED_UNPAID` only upon correct code entry.
+
+### 5.2 COD Distance Restriction Ceiling
+While pre-paid orders (MTN MoMo, Card) can be delivered up to the global ceiling of **`15.0 km`**, Cash on Delivery orders are restricted to a tighter geographic radius:
+* **Prepaid Max Distance:** `15.0 km`
+* **Cash on Delivery Max Distance:** **`8.1 km`**
+* **Rationale:** A rejected or bogus cash delivery at 14 km results in a 28 km round trip (over 1 hour of rider time and high fuel burn). Restricting COD to 8.1 km limits maximum potential loss per occurrence while keeping the canonical Ntinda COD fixture (8.093 km) valid.
+
+### 5.3 Customer Phone Blacklisting
+A dedicated database table tracks phone numbers associated with abandoned deliveries:
+```sql
+CREATE TABLE public.blacklisted_phones (
+  phone TEXT PRIMARY KEY CHECK (phone ~ '^\+256[0-9]{9}$'),
+  reason TEXT NOT NULL CHECK (length(trim(reason)) BETWEEN 2 AND 500),
+  created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now())
+);
+```
+* A `BEFORE INSERT OR UPDATE OF phone` trigger normalizes the value with `normalize_ug_phone`, so callers may submit local format; the stored value is always `+256…`.
+* Rows are written by admin/service-role code only; RLS is enabled and no client role receives direct INSERT/UPDATE.
+* If a confirmed COD delivery fails or is refused (`delivery_attempts.outcome` in `REFUSED`, `CUSTOMER_UNAVAILABLE`, `WRONG_ADDRESS`, `RETURNED`), an admin may add the normalized phone to `blacklisted_phones`.
+* Future checkout attempts from this number automatically disable Cash on Delivery, requiring 100% upfront digital payment via MTN MoMo or Airtel Money.
 
 No production limiter may rely on process memory. CAPTCHA or a proof-of-work challenge may be added to public checkout if abuse is observed; it is not a substitute for server validation.
 
@@ -209,6 +237,9 @@ No production limiter may rely on process memory. CAPTCHA or a proof-of-work cha
 
 | Version | Date | Change |
 | :--- | :--- | :--- |
-| 1.0.0 | 2026-10-29 | Original custom-session draft. |
-| 1.1.0 | 2026-10-29 | Amendment banner only. |
+| 1.5.0 | 2026-11-13 | Added per-attempt payment-reference isolation, the `staff.moroujmazaar.com` synthetic domain, and audited admin mutation coverage. |
+| 1.4.0 | 2026-11-12 | Aligned SMS provider, one-feedback-per-order limit, and blacklist E.164 normalization/constraint. |
+| 1.3.0 | 2026-11-10 | Corrected blacklist DDL/columns and `total_amount` protection; added the kitchen-pause checkout gate. |
 | 1.2.0 | 2026-11-09 | Replaced with Supabase Auth, durable PIN RPC, RLS boundary, OTP, rate limits, and verification checklist. |
+| 1.1.0 | 2026-10-29 | Amendment banner only. |
+| 1.0.0 | 2026-10-29 | Original custom-session draft. |

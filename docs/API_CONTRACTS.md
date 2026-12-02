@@ -3,8 +3,8 @@
 | Field | Value |
 | :--- | :--- |
 | **Status** | Normative build contract |
-| **Version** | 1.2.0 |
-| **Date** | 2026-11-09 |
+| **Version** | 1.5.0 |
+| **Date** | 2026-11-13 |
 | **Rule** | Every public mutation must appear here before implementation. |
 
 ---
@@ -30,7 +30,9 @@ export type ApiResponse<T> =
 | `DISTANCE_OUT_OF_BOUNDS` | 422 | Beyond 15 km delivery ceiling. |
 | `DISTANCE_UNAVAILABLE` | 503 | OSRM unavailable and no cached route. |
 | `STORE_CLOSED` | 409 | Store is outside opening hours. |
+| `KITCHEN_PAUSED` | 409 | Kitchen has paused new orders. |
 | `ITEM_OUT_OF_STOCK` | 409 | Item was 86'd during checkout. |
+| `ITEM_NOT_FOUND` | 404 | Unknown menu item in a staff availability mutation. |
 | `PAYMENT_METHOD_UNAVAILABLE` | 409 | Provider or COD is disabled. |
 | `COD_NOT_AVAILABLE` | 409 | COD outside radius or phone blacklisted. |
 | `OTP_REQUIRED` | 428 | COD phone verification required. |
@@ -44,6 +46,7 @@ export type ApiResponse<T> =
 | `ORDER_STATE_INVALID` | 409 | Transition not allowed from current state. |
 | `IDEMPOTENCY_CONFLICT` | 409 | Same key, different payload. |
 | `RATE_LIMITED` | 429 | Too many requests. |
+| `LAST_ADMIN_PROTECTED` | 409 | Cannot deactivate or demote the final active admin. |
 | `INTERNAL_ERROR` | 500 | Unexpected failure. |
 
 ### 1.3 Auth matrix
@@ -58,6 +61,9 @@ export type ApiResponse<T> =
 | `/admin` | Supabase Auth, `ADMIN` | Middleware + server guard. |
 | `/api/webhooks/flutterwave` | provider signature | No user session. |
 | `/api/notifications/dispatch` | `CRON_SECRET` | Cron only. |
+| `/api/cron/expire-orders` | `CRON_SECRET` | Cron only. |
+| `/api/cron/close-shifts` | `CRON_SECRET` | Cron only. |
+| `/api/health` | none | Liveness only; no secrets or DB details. |
 | `/api/distance` | anon + rate limit | No PII. |
 
 ---
@@ -100,21 +106,22 @@ export type ApiResponse<T> =
 1. Validate Zod discriminated union.
 2. Normalize phone to E.164.
 3. Check store open (EAT hours + `is_store_open`).
-4. Check idempotency key; return existing order if same payload.
-5. Fetch authoritative menu prices, active/available flags, modifier groups.
-6. Reject any item that is 86'd or inactive.
-7. Compute `items_subtotal` and `modifiers_total`.
-8. Enforce MOV (delivery) or bypass (dine-in).
-9. Resolve table token for dine-in; reject invalid/inactive table.
-10. Compute road distance via OSRM adapter (metres). Block on out-of-bounds or unavailable.
-11. Compute delivery fee from metres.
-12. Packaging fee: delivery 1,000; dine-in 0.
-13. Compute `total_amount`.
-14. COD checks: radius <= `app_settings.cod_max_radius_km` (8.1 km), phone not blacklisted, OTP verified if first-time.
-15. Insert order + items + modifier snapshots in one transaction.
-16. Generate `order_token` and `handover_pin` in DB.
-17. Insert status history row.
-18. Return `{ orderToken, orderNumber, totalAmount }`.
+4. Check kitchen intake (`app_settings.is_kitchen_paused`); return `KITCHEN_PAUSED` if paused.
+5. Check idempotency key; return existing order if same payload.
+6. Fetch authoritative menu prices, active/available flags, modifier groups.
+7. Reject any item that is 86'd or inactive; reject carts with more than `max_cart_lines` distinct lines.
+8. Compute `items_subtotal` and `modifiers_total`.
+9. Enforce MOV (delivery) or bypass (dine-in).
+10. Resolve table token for dine-in; reject invalid/inactive table.
+11. Compute road distance via OSRM adapter (metres). Block on out-of-bounds or unavailable.
+12. Compute delivery fee from metres.
+13. Packaging fee: delivery 1,000; dine-in 0.
+14. Compute `total_amount`.
+15. COD checks: radius <= `app_settings.cod_max_radius_km` (8.1 km), phone not blacklisted, OTP verified if first-time.
+16. Insert order + items + modifier snapshots in one transaction.
+17. Generate `order_token` and `handover_pin` in DB.
+18. Insert status history row.
+19. Return `{ orderToken, orderNumber, totalAmount }`.
 
 **Output**
 
@@ -122,7 +129,7 @@ export type ApiResponse<T> =
 { orderToken: string; orderNumber: number; totalAmount: number }
 ```
 
-**Errors:** `VALIDATION_ERROR`, `STORE_CLOSED`, `ITEM_OUT_OF_STOCK`, `MOV_NOT_MET`, `DISTANCE_OUT_OF_BOUNDS`, `DISTANCE_UNAVAILABLE`, `COD_NOT_AVAILABLE`, `OTP_REQUIRED`, `OTP_INVALID`, `IDEMPOTENCY_CONFLICT`, `RATE_LIMITED`.
+**Errors:** `VALIDATION_ERROR`, `STORE_CLOSED`, `KITCHEN_PAUSED`, `ITEM_OUT_OF_STOCK`, `MOV_NOT_MET`, `DISTANCE_OUT_OF_BOUNDS`, `DISTANCE_UNAVAILABLE`, `COD_NOT_AVAILABLE`, `OTP_REQUIRED`, `OTP_INVALID`, `IDEMPOTENCY_CONFLICT`, `RATE_LIMITED`.
 
 ---
 
@@ -131,8 +138,8 @@ export type ApiResponse<T> =
 **File:** `src/actions/payments.ts`
 **Auth:** anon + order token
 **Input:** `{ orderToken: string; method: "MTN_MOMO" | "AIRTEL_MONEY" | "BANK_CARD" }`
-**Output:** `{ redirectUrl: string }`
-**Behavior:** creates a `payment_transactions` row (`INITIATED`), calls Flutterwave `/v3/payments`, returns hosted checkout link. Rejects if order not `PENDING_PAYMENT` or amount mismatch.
+**Output:** `{ redirectUrl: string; transactionId: string; txRef: string; attemptNumber: number }`
+**Behavior:** calls `start_payment_attempt(order_token, method, 'flutterwave')`, which locks the order, abandons any open attempt, allocates the next `attempt_number`, stores an `INITIATED` row with `tx_ref = '<order_token>-<attempt_number>'`, then calls Flutterwave `/v3/payments` with that `tx_ref` and returns the hosted checkout link. Rejects cash orders with `PAYMENT_METHOD_UNAVAILABLE`, a method mismatch with `VALIDATION_ERROR`, and any state other than `PENDING_PAYMENT` + `PENDING` with `ORDER_STATE_INVALID`. Retries never reuse a `tx_ref`; the rate limit is 5 attempts/hour/order.
 
 ---
 
@@ -183,6 +190,7 @@ export type ApiResponse<T> =
 | `bumpOrderAction` | KITCHEN/ADMIN | `{ orderId }` | `PREPARING` → `READY_FOR_PICKUP` (delivery) or `DELIVERED` (dine-in). |
 | `setItemAvailabilityAction` | KITCHEN/ADMIN | `{ itemId, available }` | Calls `set_menu_item_availability` RPC; audited. |
 | `setBusyModeAction` | KITCHEN/ADMIN | `{ busy, bufferMinutes }` | Calls `set_kitchen_busy` RPC; buffer 0..60. |
+| `setKitchenPausedAction` | KITCHEN/ADMIN | `{ paused }` | Calls `set_kitchen_paused` RPC; blocks new checkout with `KITCHEN_PAUSED`; audited. |
 
 ---
 
@@ -205,13 +213,15 @@ export type ApiResponse<T> =
 | `updateOrderContactAction` | ADMIN | `{ orderId, phone?, notes?, coordinates? }` | Recomputes fee if coordinates change; audit. |
 | `cancelOrderAction` | ADMIN | `{ orderId, reason }` | Sets `CANCELLED`; refund if paid; audit. |
 | `adminCompleteOrderAction` | ADMIN | `{ orderId, reason }` | Overrides PIN; audit + security flag. |
-| `reconcileCashAction` | ADMIN | `{ riderId, countedCash, notes }` | Calls `reconcile_rider_cash`; returns settlement. |
-| `updateSettingsAction` | ADMIN | `{ freeRadiusKm, ratePerKm, mov, maxRadius, codMaxRadius, packagingFee, isStoreOpen, openingTime, closingTime }` | Validates bounds; audit. |
-| `upsertMenuItemAction` | ADMIN | menu item fields | Image path must exist in storage; slug unique. |
-| `upsertModifierGroupAction` | ADMIN | group + options | Validates min/max. |
-| `upsertComboAction` | ADMIN | combo + steps | Validates steps/options. |
-| `upsertTableAction` | ADMIN | `{ tableNumber, label, isActive }` | Generates QR token. |
-| `updateStaffAction` | ADMIN | `{ profileId, role, active, motorcyclePlate }` | Cannot demote last admin. |
+| `adminRedeliverOrderAction` | ADMIN | `{ orderId, reason, riderId? }` | Calls `admin_redeliver_order`; `DELIVERY_FAILED` only; audited. |
+| `approveRefundAction` | ADMIN | `{ refundId, decision: "APPROVE" \| "REJECT", notes? }` | Calls `admin_approve_refund`; approving moves `REQUESTED` → `PROCESSING`; audit. Gateway refund execution remains a Phase 6 server job. |
+| `reconcileCashAction` | ADMIN | `{ riderId, countedCash, notes }` | Calls `reconcile_rider_cash`; a shortfall produces `PARTIAL` and remains outstanding. |
+| `updateSettingsAction` | ADMIN | `{ ...allow-listed settings, reason }` | Calls `admin_update_settings`; validates bounds and writes history + audit. |
+| `upsertMenuItemAction` | ADMIN | `{ ...item fields, reason }` | Calls `admin_upsert_menu_item`; image path must exist in storage; slug unique; audited. |
+| `upsertModifierGroupAction` | ADMIN | `{ ...group + options, reason }` | Calls `admin_upsert_modifier_group`; validates min/max; audited. |
+| `upsertComboAction` | ADMIN | `{ ...combo + steps, reason }` | Calls `admin_upsert_combo`; validates steps/options; audited. |
+| `upsertTableAction` | ADMIN | `{ tableNumber, label, isActive, reason }` | Calls `admin_upsert_table`; generates QR token; audited. |
+| `updateStaffAction` | ADMIN | `{ profileId, role, active, motorcyclePlate, reason }` | Calls `admin_update_staff`; cannot demote/deactivate last admin (`LAST_ADMIN_PROTECTED`); audited. |
 
 ---
 
@@ -222,7 +232,7 @@ export type ApiResponse<T> =
 **Query:** `lat`, `lng`
 **Auth:** anon
 **Rate limit:** 30/min/IP
-**Response:** `{ distanceM: number; distanceKm: number; source: "OSRM" | "CACHE"; durationSeconds?: number }`
+**Response:** `{ distanceM: number; distanceKm: number; source: "OSRM" | "CACHE" | "MOCK"; durationSeconds?: number; cached?: boolean }`
 **Errors:** `DISTANCE_UNAVAILABLE`, `DISTANCE_OUT_OF_BOUNDS`, `RATE_LIMITED`.
 **Rules:** quantize coordinates to 5 decimals for cache key; cache 24 h; never return a Haversine estimate as final.
 
@@ -235,12 +245,12 @@ export type ApiResponse<T> =
 2. Compare `verif-hash` to `FLW_WEBHOOK_HASH` with `crypto.timingSafeEqual`.
 3. Parse with Zod.
 4. Insert `webhook_events` with `UNIQUE(provider, provider_event_id)`; if duplicate, return 200.
-5. Find order by `tx_ref = order_token`.
+5. Resolve the attempt with `resolve_payment_tx_ref(tx_ref)`. A `tx_ref` maps to exactly one `(order, attempt_number)`. If it does not resolve, record the event and return 200 without a state change.
 6. Verify transaction with Flutterwave `/v3/transactions/{id}/verify`.
-7. Check amount and currency.
+7. Check amount and currency against the resolved attempt.
 8. If order is `CANCELLED`/`DELIVERED`, record and return 200 without state change.
-9. If successful: `payment_status = PAID`, `order_status = PREPARING`, store transaction.
-10. If failed: `payment_status = FAILED`, `order_status = CANCELLED`, reason `PAYMENT_FAILED`.
+9. If successful: mark that attempt `SUCCESSFUL`; set `payment_status = PAID`, `order_status = PREPARING`, set `acknowledged_at` when not already set. A later attempt cannot overwrite a paid order.
+10. If failed: mark that attempt `FAILED`, record the provider error, and leave the order in `PENDING_PAYMENT` so the customer can retry. A definitive timeout is handled only by `expire_pending_orders()`. An abandoned attempt's late success never marks the order paid; it is recorded for manual review/refund.
 11. Return 200 quickly; no long work.
 
 **Idempotency:** unique event ID + order status guard.
@@ -248,30 +258,33 @@ export type ApiResponse<T> =
 ### 3.3 `POST /api/notifications/dispatch`
 
 **Auth:** `Authorization: Bearer ${CRON_SECRET}`
-**Behavior:** select up to 50 `PENDING` notifications, send via Africa's Talking, update status/attempts, exponential backoff.
+**Behavior:** select up to 50 due `PENDING` notifications, send via Africa's Talking, update status/attempts, exponential backoff.
+**Response:** `{ ok: true, pending, sent, retried, failed }`; `503 CONFIGURATION` when the SMS provider is not configured.
+**Rules:** only `SMS` is automated in v1; other channels and unrenderable templates move to the `FAILED` dead-letter state. A row may carry approved copy in `payload.message`; otherwise `template` is resolved against the payload. Failed sends retry after 1, 2, 4, then 8 minutes and dead-letter on the fifth attempt.
 **Schedule:** every minute (Vercel Cron or Supabase cron).
 
 ### 3.4 `POST /api/cron/expire-orders`
 
 **Auth:** `CRON_SECRET`
-**Behavior:** `PENDING_PAYMENT` older than 10 minutes → `CANCELLED`, reason `PAYMENT_TIMEOUT`.
+**Behavior:** calls `expire_pending_orders()`: `PENDING_PAYMENT` older than 10 minutes → `CANCELLED` + `payment_status = FAILED`, reason `PAYMENT_TIMEOUT`; linked `INITIATED`/`PENDING` payment transactions become `FAILED`.
 **Schedule:** every minute.
 
 ### 3.5 `POST /api/cron/close-shifts`
 
 **Auth:** `CRON_SECRET`
-**Behavior:** at 22:30 EAT, mark open rider shifts as pending settlement; notify admin.
+**Behavior:** at 22:30 EAT, calls `close_open_rider_shifts()` to close every open shift, snapshot expected cash, and notify admin for settlement.
+**Response:** `{ ok: true, closed: number }`; idempotent when no shift is open.
 
 ### 3.6 `GET /api/health`
 
 **Auth:** none
 **Response:** `{ status: "ok", time: string, version: string }`
-**Rules:** no secrets, no DB details.
+**Rules:** no secrets, no DB details. The `version` value is the root `package.json` version (`1.5.0`).
 
 ### 3.7 `GET /api/print/receipt/[orderId]`
 
 **Auth:** KITCHEN/ADMIN
-**Response:** `text/plain; charset=utf-8` ESC/POS-ready text.
+**Response:** `text/html; charset=utf-8` browser-printable docket (58 mm/80 mm print stylesheet, `window.print()`-ready). ESC/POS is deferred per ADR-007.
 **Rules:** mask customer phone; never include handover PIN on kitchen docket; reprint is audited.
 
 ---
@@ -282,28 +295,44 @@ All RPCs are `SECURITY DEFINER` with `SET search_path = public, pg_temp`.
 
 | RPC | Auth | Purpose |
 | :--- | :--- | :--- |
-| `get_order_by_token(p_token uuid)` | anon | Safe customer tracker payload; includes handover PIN only for that token. |
-| `get_rider_pool()` | RIDER | Safe pool summaries; no PII/PIN. |
+| `get_order_by_token(p_token uuid)` | anon | Safe customer tracker payload; handover PIN returned only for an active delivery order, never for dine-in/terminal orders. Includes latest refund and delivery-failure summaries. |
+| `start_payment_attempt(p_order_token uuid, p_method public.payment_method, p_provider text)` | anon | Locks the order, abandons any open attempt, allocates the next attempt number, and returns `{ transactionId, txRef, attemptNumber, amount, currency }`. Token is the capability. |
+| `resolve_payment_tx_ref(p_tx_ref text)` | service role | Read-only webhook lookup returning the single transaction/order/attempt bound to a `tx_ref`. |
+| `get_rider_pool()` | RIDER | Safe pool summaries with `readyAt` and `itemCount`; no PII/PIN. |
 | `get_rider_active_order()` | RIDER | Active order details; no PIN. |
 | `claim_order_atomic(p_order_id uuid)` | RIDER | Atomic claim; one active order. |
 | `start_delivery(p_order_id uuid)` | RIDER | `CLAIMED` → `OUT_FOR_DELIVERY`. |
 | `release_order(p_order_id uuid, p_reason text)` | RIDER/ADMIN | Return to pool. |
-| `verify_delivery_pin(p_order_id uuid, p_pin text, p_lat numeric, p_lng numeric, p_ip_hash text, p_user_agent text)` | RIDER | Atomic PIN check, attempts, geofence, completion. |
+| `verify_delivery_pin(p_order_id uuid, p_pin text, p_lat numeric, p_lng numeric, p_ip_hash text, p_user_agent text)` | RIDER | Atomic PIN check, attempts, geofence, completion. A rider probing another rider's order receives `AUTH_UNAUTHORIZED`, not an order-state error. |
 | `report_delivery_failed(p_order_id uuid, p_outcome public.delivery_outcome, p_reason text, p_lat numeric, p_lng numeric)` | RIDER | Terminal failure. |
-| `admin_complete_order(p_order_id uuid, p_reason text)` | ADMIN | PIN override with audit. |
+| `admin_complete_order(p_order_id uuid, p_reason text)` | ADMIN | PIN override with audit; accepts `CLAIMED`, `OUT_FOR_DELIVERY`, or `READY_FOR_PICKUP`. |
 | `admin_cancel_order(p_order_id uuid, p_reason text)` | ADMIN | Cancel + refund request if paid. |
-| `admin_reassign_order(p_order_id uuid, p_rider_id uuid, p_reason text)` | ADMIN | Reassign with audit. |
-| `admin_reset_handover_pin(p_order_id uuid, p_reason text)` | ADMIN | New PIN, clear lock, audit. |
-| `set_kitchen_busy(p_busy boolean, p_buffer_minutes int)` | KITCHEN/ADMIN | Busy mode. |
-| `set_menu_item_availability(p_item_id uuid, p_available boolean)` | KITCHEN/ADMIN | 86 toggle. |
-| `reconcile_rider_cash(p_rider_id uuid, p_counted_cash int, p_notes text, p_business_date date)` | ADMIN | Settlement + order linkage. |
-| `get_rider_cash_summary(p_rider_id uuid)` | RIDER self/ADMIN | Expected vs. settled. |
-| `get_admin_ledger(p_business_date date)` | ADMIN | Ledger rows. |
+| `admin_reassign_order(p_order_id uuid, p_rider_id uuid, p_reason text)` | ADMIN | Reassign with audit; target must be an active rider with no other active order. |
+| `admin_redeliver_order(p_order_id uuid, p_reason text, p_rider_id uuid)` | ADMIN | `DELIVERY_FAILED` only; clears failure state, returns to `READY_FOR_PICKUP`, or assigns a rider and moves to `CLAIMED` atomically; audited. |
+| `admin_reset_handover_pin(p_order_id uuid, p_reason text)` | ADMIN | New PIN, clear lock, audit; rejected for terminal orders. |
+| `admin_update_settings(p_payload jsonb, p_reason text)` | ADMIN | Allow-listed, bounded settings update; writes `settings_history` and an `ADMIN_UPDATE_SETTINGS` audit row. |
+| `admin_update_order_contact(p_order_id uuid, ...contact/address/fee fields, p_reason text)` | ADMIN | Pre-dispatch contact/address correction; recomputes the generated total from new fee components; audited. |
+| `admin_upsert_category(p_payload jsonb, p_reason text)` | ADMIN | Create/update category; audited. |
+| `admin_upsert_menu_item(p_payload jsonb, p_reason text)` | ADMIN | Create/update item and modifier-group links; audited. |
+| `admin_upsert_modifier_group(p_payload jsonb, p_reason text)` | ADMIN | Create/update group and options; rejects options owned by another group; audited. |
+| `admin_upsert_combo(p_payload jsonb, p_reason text)` | ADMIN | Create/update combo steps/options; audited. |
+| `admin_upsert_table(p_payload jsonb, p_reason text)` | ADMIN | Create/update table and QR token; audited. |
+| `admin_update_staff(p_profile_id uuid, p_role public.user_role, p_is_active boolean, p_motorcycle_plate text, p_reason text)` | ADMIN | Role/active/plate update; last-admin guard; audited. |
+| `admin_approve_refund(p_refund_id uuid, p_decision text, p_notes text)` | ADMIN | `APPROVE` moves `REQUESTED → PROCESSING`; `REJECT` moves `REQUESTED → FAILED`; audited; no gateway call. |
+| `set_kitchen_busy(p_busy boolean, p_buffer_minutes int)` | KITCHEN/ADMIN | Busy mode; audited with reason. |
+| `set_kitchen_paused(p_paused boolean)` | KITCHEN/ADMIN | Pause/resume new-order intake; audited with reason. |
+| `set_menu_item_availability(p_item_id uuid, p_available boolean)` | KITCHEN/ADMIN | 86 toggle; `ITEM_NOT_FOUND` for unknown IDs; audited. |
+| `reconcile_rider_cash(p_rider_id uuid, p_counted_cash int, p_notes text, p_business_date date)` | ADMIN | Settlement + order linkage; shortfall leaves `PARTIAL` status and carried-forward outstanding cash. |
+| `get_rider_cash_summary(p_rider_id uuid)` | RIDER self/ADMIN | Expected vs. settled, including `settlementShortfall`. |
+| `get_admin_ledger(p_business_date date)` | ADMIN | Ledger rows with linked order IDs/numbers. |
 | `get_admin_analytics(p_from date, p_to date)` | ADMIN | KPIs. |
 | `validate_table_token(p_token uuid)` | anon | Table lookup for dine-in. |
 | `update_rider_telemetry(p_order_id uuid, p_lat numeric, p_lng numeric, p_accuracy numeric, p_heading numeric, p_speed numeric)` | RIDER | Scoped telemetry. |
-| `expire_pending_orders()` | service role | Payment timeout. |
-| `admin_get_order(p_order_id uuid)` | ADMIN | Full order incl. PIN/attempts/audit. |
+| `expire_pending_orders()` | service role | Payment timeout; sets order `CANCELLED` + `payment_status = FAILED` and fails open transactions. |
+| `close_open_rider_shifts()` | service role | Close open shifts and snapshot expected cash for settlement. |
+| `admin_get_order(p_order_id uuid)` | ADMIN | Full order incl. PIN/attempts/status history/delivery attempts/payments/refunds. |
+| `admin_list_orders(p_status text, p_search text, p_limit int, p_offset int)` | ADMIN | Paginated order list with rider name and timestamps. |
+| `admin_get_audit_feed(p_limit int, p_offset int, p_entity_type text)` | ADMIN | Paginated audit feed with actor names and reasons. |
 
 ---
 
@@ -348,11 +377,13 @@ NEXT_PUBLIC_APP_URL=
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
-STAFF_EMAIL_DOMAIN=staff.bazaareats.com
+STAFF_EMAIL_DOMAIN=staff.moroujmazaar.com
+STAFF_SEED_FILE=scripts/staff.example.json
 FLW_PUBLIC_KEY=
 FLW_SECRET_KEY=
 FLW_WEBHOOK_HASH=
 FLW_BASE_URL=https://api.flutterwave.com/v3
+PAYMENTS_MODE=mock
 AFRICASTALKING_API_KEY=
 AFRICASTALKING_USERNAME=
 AFRICASTALKING_SENDER_ID=
@@ -362,6 +393,7 @@ NEXT_PUBLIC_MAPTILER_KEY=
 OSRM_BASE_URL=
 CRON_SECRET=
 NEXT_PUBLIC_SUPPORT_WHATSAPP=
+SENTRY_DSN=
 ```
 
 All variables are validated at startup by `src/lib/env.ts` with Zod.
@@ -372,5 +404,8 @@ All variables are validated at startup by `src/lib/env.ts` with Zod.
 
 | Version | Date | Change |
 | :--- | :--- | :--- |
+| 1.5.0 | 2026-11-13 | Replaced `tx_ref = order_token` with per-attempt references, added `start_payment_attempt`/`resolve_payment_tx_ref`/`admin_redeliver_order`, documented the audited admin mutation RPCs, and added `STAFF_SEED_FILE`/`SENTRY_DSN`. |
+| 1.4.0 | 2026-11-12 | Added `max_cart_lines`, `ITEM_NOT_FOUND`, `LAST_ADMIN_PROTECTED`; aligned failed-payment retry semantics, timeout transaction failure, rider pool `readyAt`/`itemCount`, token PIN hiding, ledger linked orders, extended admin payloads, and list/audit/close-shift/refund-approval contracts. |
+| 1.3.0 | 2026-11-10 | Added `KITCHEN_PAUSED`, `setKitchenPausedAction`/`set_kitchen_paused`, and aligned the print route with browser-print HTML. |
 | 1.2.0 | 2026-11-09 | Canonical Flutterwave route, 8.1 km COD ceiling, corrected accept/verify/RPC signatures, admin reset/reassign/refund/analytics entries. |
 | 1.1.0 | 2026-10-29 | Created; replaces the ambiguous v1.0 route/action descriptions. |

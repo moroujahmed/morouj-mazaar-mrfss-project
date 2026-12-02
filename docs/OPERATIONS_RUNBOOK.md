@@ -2,9 +2,9 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Status** | Normative v1.2 operations baseline |
-| **Version** | 1.2.0 |
-| **Date** | 2026-11-09 |
+| **Status** | Normative v1.5 operations baseline |
+| **Version** | 1.5.0 |
+| **Date** | 2026-11-13 |
 | **Owner** | Founders + on-call engineer |
 | **Scope** | Supabase, Vercel/Next.js, Flutterwave, Africa's Talking, MapTiler, OSRM, Upstash |
 
@@ -121,7 +121,7 @@ A backup that has never been restored is not a backup.
 | Daily backup check | 23:00 | Provider job | Alert founder |
 | Settlement reminder | 22:35 | Admin dashboard | Alert if any rider has outstanding cash |
 
-All cron endpoints require `Authorization: Bearer ${CRON_SECRET}` and are idempotent.
+All cron endpoints require `Authorization: Bearer ${CRON_SECRET}` and are idempotent. `GET /api/health` is unauthenticated and returns `{ status, time, version }` with no secrets or database details; point the uptime check at it. The notification worker returns `{ ok, pending, sent, retried, failed }`, and the shift worker returns `{ ok, closed }`.
 
 ---
 
@@ -237,12 +237,13 @@ All cron endpoints require `Authorization: Bearer ${CRON_SECRET}` and are idempo
 
 - Confirm `is_store_open` and opening hours.
 - Confirm printer/tablet, KDS audio, and rider phones.
-- Check 86'd items and busy mode.
+- Check 86'd items, busy mode, and kitchen intake pause.
 - Confirm today's rider roster and opening floats.
 
 ### 7.2 During service
 
 - Kitchen accepts every COD ticket; digital paid tickets enter `PREPARING` automatically.
+- Pause intake through `set_kitchen_paused` if the kitchen cannot accept new orders; queued orders continue.
 - Bump only when the food is packed and sealed.
 - Riders claim one order at a time.
 - Rider starts the trip only after pickup.
@@ -258,7 +259,17 @@ All cron endpoints require `Authorization: Bearer ${CRON_SECRET}` and are idempo
 - Check the payment dashboard for unverified/paid orders.
 - Export the day's orders and settlements.
 
-### 7.4 Background GPS
+### 7.4 Failed delivery and redelivery
+
+1. The rider marks the order `DELIVERY_FAILED` with a reason; do not mark it delivered if cash was not collected.
+2. The rider returns any uncollected food to the kitchen and reports the reason to the shift lead.
+3. Support contacts the customer and records the agreed outcome: redelivery, refund, or cancellation.
+4. If redelivery is agreed, an admin calls `admin_redeliver_order(order_id, reason, actor)`. The order returns to `READY_FOR_PICKUP`, the rider assignment is cleared, and the reason/actor are written to the audit feed.
+5. The order must be re-packed and re-sealed before it re-enters the pool. A returned order is never re-delivered without a fresh seal check.
+6. If the customer declines redelivery, the admin cancels the order (`DELIVERY_FAILED → CANCELLED`). Refunds follow §8 and the payment provider's timeline; a refund is never implied to be instant.
+7. Reconcile the failed COD order as uncollected cash; it must not appear in the rider's expected cash.
+
+### 7.5 Background GPS
 
 Mobile browsers suspend location when backgrounded or locked. The rider app must:
 
@@ -292,10 +303,11 @@ Mobile browsers suspend location when backgrounded or locked. The rider app must
 | Delivered orders | Count where `order_status='DELIVERED'` | `orders` |
 | Cancelled orders | Count where `order_status='CANCELLED'` | `orders` |
 | Gross revenue | Sum `total_amount` where `payment_status='PAID'` and `DELIVERED` | `orders` |
-| COD collected | Sum `total_amount` where COD, `PAID`, `DELIVERED` | `orders` |
+| COD collected | Sum `total_amount` where `payment_method='CASH_ON_DELIVERY'`, `PAID`, `DELIVERED` | `orders` |
 | Digital collected | Gross revenue − COD collected | `orders` |
 | Average order value | Gross revenue ÷ delivered orders | `orders` |
-| Average prep time | Mean `(delivered_at − created_at)` in minutes for delivered orders | `orders` |
+| Average prep time | Mean `(ready_at - acknowledged_at)` in minutes for delivered delivery orders | `orders` |
+| Average delivery time | Mean `(delivered_at - ready_at)` in minutes for delivered delivery orders | `orders` |
 | Repeat customer rate | Phones with ≥ 2 delivered orders ÷ phones with ≥ 1 | `orders.customer_phone_normalized` |
 | Settlement variance | `counted_cash − expected_cash` | `cash_settlements` |
 | 86 frequency | Count of `SET_ITEM_AVAILABILITY` audit actions per item per day | `admin_audit_log` |
@@ -350,7 +362,7 @@ After any rotation: redeploy, run `/api/health`, create a staging test order, an
 - [ ] Backup restore drill completed.
 - [ ] Rollback tested.
 - [ ] Accessibility gate passes.
-- [ ] Scenarios A–I pass on staging.
+- [ ] Scenarios A–K pass on staging.
 - [ ] Load test at 50 concurrent checkouts passes.
 - [ ] On-call rota and escalation contacts published.
 
@@ -399,5 +411,7 @@ These are deliberate. Do not add them mid-build without an ADR and a test plan u
 
 | Version | Date | Change |
 | :--- | :--- | :--- |
+| 1.5.0 | 2026-11-13 | Added the failed-delivery/redelivery SOP (`admin_redeliver_order`), moved go-live acceptance to Scenarios A–K, and aligned the operations baseline to v1.5. |
+| 1.3.0 | 2026-11-10 | Aligned prep-time KPI with `ready_at`; added kitchen intake pause to the SOP. |
 | 1.2.0 | 2026-11-09 | Aligned to v1.2: COD test ceiling 8.1 km and scenarios A–I. |
 | 1.1.0 | 2026-10-29 | Created; deploy, backup, incident, SOP, KPI, and go-live baseline. |
